@@ -106,14 +106,14 @@
 
 - name: trusttunnel | Download release archive
   ansible.builtin.get_url:
-    url: "https://github.com/TrustTunnel/TrustTunnel/releases/download/{{ trusttunnel_version }}/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
-    dest: "/tmp/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    url: "https://github.com/TrustTunnel/TrustTunnel/releases/download/{{ trusttunnel_version }}/trusttunnel-{{ trusttunnel_version }}-linux-{{ trusttunnel_arch }}.tar.gz"
+    dest: "/tmp/trusttunnel-{{ trusttunnel_version }}-linux-{{ trusttunnel_arch }}.tar.gz"
     mode: "0644"
   when: trusttunnel_needs_install or trusttunnel_needs_update
 
 - name: trusttunnel | Extract archive
   ansible.builtin.unarchive:
-    src: "/tmp/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    src: "/tmp/trusttunnel-{{ trusttunnel_version }}-linux-{{ trusttunnel_arch }}.tar.gz"
     dest: "{{ trusttunnel_install_dir }}"
     remote_src: true
     extra_opts:
@@ -133,7 +133,7 @@
 
 - name: trusttunnel | Clean up downloaded archive
   ansible.builtin.file:
-    path: "/tmp/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    path: "/tmp/trusttunnel-{{ trusttunnel_version }}-linux-{{ trusttunnel_arch }}.tar.gz"
     state: absent
 
 - name: trusttunnel | Configure TLS certificate via certbot
