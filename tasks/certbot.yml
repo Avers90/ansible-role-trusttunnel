@@ -30,6 +30,6 @@
 - name: trusttunnel | certbot | Configure deploy hook to restart trusttunnel after renewal
   ansible.builtin.command: >-
     certbot reconfigure
+    --cert-name {{ trusttunnel_domain }}
     --deploy-hook "systemctl restart {{ trusttunnel_service_name }}"
-    -d {{ trusttunnel_domain }}
   changed_when: false
