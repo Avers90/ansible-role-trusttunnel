@@ -1,0 +1,35 @@
+---
+- name: trusttunnel | certbot | Install certbot
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+    update_cache: true
+
+- name: trusttunnel | certbot | Check if certificate already exists
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ trusttunnel_domain }}/fullchain.pem"
+  register: trusttunnel_certbot_cert
+
+- name: trusttunnel | certbot | Issue Let's Encrypt certificate via standalone
+  # Port 80 must be reachable from the internet for HTTP-01 challenge.
+  # TrustTunnel listens on 443 — port 80 is free for certbot standalone.
+  ansible.builtin.command: >-
+    certbot certonly
+    --standalone
+    --non-interactive
+    --agree-tos
+    {% if trusttunnel_certbot_email != '' %}
+    --email {{ trusttunnel_certbot_email }}
+    {% else %}
+    --register-unsafely-without-email
+    {% endif %}
+    -d {{ trusttunnel_domain }}
+  when: not trusttunnel_certbot_cert.stat.exists
+  changed_when: true
+
+- name: trusttunnel | certbot | Configure deploy hook to restart trusttunnel after renewal
+  ansible.builtin.command: >-
+    certbot reconfigure
+    --deploy-hook "systemctl restart {{ trusttunnel_service_name }}"
+    -d {{ trusttunnel_domain }}
+  changed_when: false

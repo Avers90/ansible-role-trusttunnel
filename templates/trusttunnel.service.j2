@@ -1,0 +1,23 @@
+# {{ ansible_managed }}
+
+[Unit]
+Description=TrustTunnel VPN Endpoint
+Documentation=https://github.com/TrustTunnel/TrustTunnel
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory={{ trusttunnel_install_dir }}
+ExecStart={{ trusttunnel_install_dir }}/trusttunnel_endpoint \
+    {{ trusttunnel_install_dir }}/vpn.toml \
+    {{ trusttunnel_install_dir }}/hosts.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,255 @@
+---
+- name: trusttunnel | Fail if distro is not supported
+  ansible.builtin.fail:
+    msg: "Distribution '{{ ansible_facts['distribution'] }}' is not supported. Supported: Debian, Ubuntu"
+  when: ansible_facts['distribution'] not in ['Debian', 'Ubuntu']
+
+- name: trusttunnel | Fail if domain is not set when cert_type is certbot
+  ansible.builtin.fail:
+    msg: "trusttunnel_domain must be set when trusttunnel_cert_type is 'certbot'"
+  when:
+    - trusttunnel_cert_type == 'certbot'
+    - trusttunnel_domain == ''
+
+- name: trusttunnel | Fail if cert paths are not set when cert_type is existing
+  ansible.builtin.fail:
+    msg: "trusttunnel_cert_chain_path and trusttunnel_key_path must be set when trusttunnel_cert_type is 'existing'"
+  when:
+    - trusttunnel_cert_type == 'existing'
+    - trusttunnel_cert_chain_path == '' or trusttunnel_key_path == ''
+
+- name: trusttunnel | Fail if client_address is not set when export_configs is enabled
+  ansible.builtin.fail:
+    msg: "trusttunnel_client_address must be set when trusttunnel_export_configs is true"
+  when:
+    - trusttunnel_export_configs
+    - trusttunnel_client_address == ''
+
+- name: trusttunnel | Fail if users list is empty
+  ansible.builtin.fail:
+    msg: "trusttunnel_users must contain at least one user"
+  when: trusttunnel_users | length == 0
+
+- name: trusttunnel | Install dependencies
+  ansible.builtin.apt:
+    name:
+      - curl
+      - tar
+      - ca-certificates
+    state: present
+    update_cache: true
+
+- name: trusttunnel | Set architecture fact
+  ansible.builtin.set_fact:
+    trusttunnel_arch: "{{ _arch_map[ansible_facts['architecture']] | default('x86_64') }}"
+  vars:
+    _arch_map:
+      x86_64: "x86_64"
+      amd64: "x86_64"
+      aarch64: "aarch64"
+      arm64: "aarch64"
+
+- name: trusttunnel | Fail if architecture is not supported
+  ansible.builtin.fail:
+    msg: "Architecture '{{ ansible_facts['architecture'] }}' is not supported. Supported: x86_64, aarch64"
+  when: trusttunnel_arch not in ['x86_64', 'aarch64']
+
+- name: trusttunnel | Check if trusttunnel_endpoint binary is installed
+  ansible.builtin.stat:
+    path: "{{ trusttunnel_install_dir }}/trusttunnel_endpoint"
+  register: trusttunnel_installed
+
+- name: trusttunnel | Get current installed version
+  ansible.builtin.command: "{{ trusttunnel_install_dir }}/trusttunnel_endpoint --version"
+  register: trusttunnel_current_version
+  changed_when: false
+  failed_when: false
+  when: trusttunnel_installed.stat.exists
+
+- name: trusttunnel | Set install/update facts
+  ansible.builtin.set_fact:
+    trusttunnel_needs_install: "{{ not trusttunnel_installed.stat.exists }}"
+    trusttunnel_needs_update: >-
+      {{ trusttunnel_installed.stat.exists and
+         (trusttunnel_version not in (trusttunnel_current_version.stdout | default(''))) }}
+
+- name: trusttunnel | Display version information
+  ansible.builtin.debug:
+    msg: |
+      Current version: {{ trusttunnel_current_version.stdout | default('not installed') }}
+      Target version:  {{ trusttunnel_version }}
+      Needs install:   {{ trusttunnel_needs_install }}
+      Needs update:    {{ trusttunnel_needs_update }}
+
+- name: trusttunnel | Create installation directory
+  ansible.builtin.file:
+    path: "{{ trusttunnel_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: trusttunnel | Create client configs directory
+  ansible.builtin.file:
+    path: "{{ trusttunnel_install_dir }}/client_configs"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: trusttunnel | Stop service before update
+  ansible.builtin.systemd:
+    name: "{{ trusttunnel_service_name }}"
+    state: stopped
+  when: trusttunnel_needs_update
+  failed_when: false
+
+- name: trusttunnel | Download release archive
+  ansible.builtin.get_url:
+    url: "https://github.com/TrustTunnel/TrustTunnel/releases/download/{{ trusttunnel_version }}/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    dest: "/tmp/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    mode: "0644"
+  when: trusttunnel_needs_install or trusttunnel_needs_update
+
+- name: trusttunnel | Extract archive
+  ansible.builtin.unarchive:
+    src: "/tmp/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    dest: "{{ trusttunnel_install_dir }}"
+    remote_src: true
+    extra_opts:
+      - "--strip-components=1"
+  when: trusttunnel_needs_install or trusttunnel_needs_update
+
+- name: trusttunnel | Set binary permissions
+  ansible.builtin.file:
+    path: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ trusttunnel_install_dir }}/trusttunnel_endpoint"
+    - "{{ trusttunnel_install_dir }}/setup_wizard"
+  when: trusttunnel_needs_install or trusttunnel_needs_update
+
+- name: trusttunnel | Clean up downloaded archive
+  ansible.builtin.file:
+    path: "/tmp/trusttunnel-linux-{{ trusttunnel_arch }}.tar.gz"
+    state: absent
+
+- name: trusttunnel | Configure TLS certificate via certbot
+  ansible.builtin.include_tasks: certbot.yml
+  when: trusttunnel_cert_type == 'certbot'
+
+- name: trusttunnel | Set cert paths for certbot
+  ansible.builtin.set_fact:
+    trusttunnel_cert_chain_path: "/etc/letsencrypt/live/{{ trusttunnel_domain }}/fullchain.pem"
+    trusttunnel_key_path: "/etc/letsencrypt/live/{{ trusttunnel_domain }}/privkey.pem"
+  when: trusttunnel_cert_type == 'certbot'
+
+- name: trusttunnel | Verify existing certificate files are present
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: trusttunnel_cert_stat
+  loop:
+    - "{{ trusttunnel_cert_chain_path }}"
+    - "{{ trusttunnel_key_path }}"
+  when: trusttunnel_cert_type == 'existing'
+
+- name: trusttunnel | Fail if existing certificate files are missing
+  ansible.builtin.fail:
+    msg: "Certificate file not found: {{ item.item }}"
+  loop: "{{ trusttunnel_cert_stat.results }}"
+  when:
+    - trusttunnel_cert_type == 'existing'
+    - not item.stat.exists
+
+- name: trusttunnel | Deploy credentials file
+  ansible.builtin.template:
+    src: credentials.toml.j2
+    dest: "{{ trusttunnel_install_dir }}/credentials.toml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart trusttunnel
+
+- name: trusttunnel | Deploy main configuration file
+  ansible.builtin.template:
+    src: vpn.toml.j2
+    dest: "{{ trusttunnel_install_dir }}/vpn.toml"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Restart trusttunnel
+
+- name: trusttunnel | Deploy TLS hosts configuration file
+  ansible.builtin.template:
+    src: hosts.toml.j2
+    dest: "{{ trusttunnel_install_dir }}/hosts.toml"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Reload TrustTunnel TLS
+
+- name: trusttunnel | Deploy systemd service
+  ansible.builtin.template:
+    src: trusttunnel.service.j2
+    dest: "/etc/systemd/system/{{ trusttunnel_service_name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart trusttunnel
+
+- name: trusttunnel | Enable and start service
+  ansible.builtin.systemd:
+    name: "{{ trusttunnel_service_name }}"
+    enabled: "{{ trusttunnel_service_enabled }}"
+    state: "{{ trusttunnel_service_state }}"
+    daemon_reload: true
+
+- name: trusttunnel | Flush handlers before exporting client configs
+  ansible.builtin.meta: flush_handlers
+
+- name: trusttunnel | Export client configs
+  ansible.builtin.shell: >-
+    {{ trusttunnel_install_dir }}/trusttunnel_endpoint
+    {{ trusttunnel_install_dir }}/vpn.toml
+    {{ trusttunnel_install_dir }}/hosts.toml
+    -c {{ item.username }}
+    -a {{ trusttunnel_client_address }}
+  register: trusttunnel_client_config
+  changed_when: false
+  no_log: true
+  loop: "{{ trusttunnel_users }}"
+  loop_control:
+    label: "{{ item.username }}"
+  when: trusttunnel_export_configs
+
+- name: trusttunnel | Save client configs to files
+  ansible.builtin.copy:
+    content: "{{ item.stdout }}\n"
+    dest: "{{ trusttunnel_install_dir }}/client_configs/{{ item.item.username }}.txt"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  loop: "{{ trusttunnel_client_config.results }}"
+  loop_control:
+    label: "{{ item.item.username }}"
+  when: trusttunnel_export_configs
+
+- name: trusttunnel | Display access information
+  ansible.builtin.debug:
+    msg: |
+      TrustTunnel {{ trusttunnel_version }} is running.
+
+      Listen address: {{ trusttunnel_listen_address }}
+      {% if trusttunnel_metrics_enabled %}
+      Metrics:        http://{{ trusttunnel_metrics_address }}/metrics
+      Health check:   http://{{ trusttunnel_metrics_address }}/health-check
+      {% endif %}
+      {% if trusttunnel_export_configs %}
+      Client configs: {{ trusttunnel_install_dir }}/client_configs/<username>.txt
+      {% endif %}

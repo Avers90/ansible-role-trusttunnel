@@ -1,0 +1,67 @@
+# {{ ansible_managed }}
+
+# Address and port the endpoint listens on (TrustTunnel terminates TLS itself)
+listen_address = "{{ trusttunnel_listen_address }}"
+
+# Whether IPv6 connections can be routed through the endpoint
+ipv6_available = {{ trusttunnel_ipv6_available | lower }}
+
+# Whether connections to the endpoint's private network are allowed
+allow_private_network_connections = {{ trusttunnel_allow_private_network | lower }}
+
+# Timeout of an incoming TLS handshake (seconds)
+tls_handshake_timeout_secs = 10
+
+# Timeout of a client listener (seconds)
+client_listener_timeout_secs = 600
+
+# Timeout of outgoing connection establishment (seconds)
+connection_establishment_timeout_secs = 30
+
+# Idle timeout of tunneled TCP connections (seconds)
+tcp_connections_timeout_secs = 604800
+
+# Idle timeout of tunneled UDP "connections" (seconds)
+udp_connections_timeout_secs = 300
+
+# Path to credentials file
+credentials_file = "{{ trusttunnel_install_dir }}/credentials.toml"
+
+# Listen protocol settings
+[listen_protocols]
+
+[listen_protocols.http1]
+upload_buffer_size = 32768
+
+[listen_protocols.http2]
+initial_connection_window_size = 8388608
+initial_stream_window_size = 131072
+max_concurrent_streams = 1000
+max_frame_size = 16384
+header_table_size = 65536
+
+[listen_protocols.quic]
+recv_udp_payload_size = 1350
+send_udp_payload_size = 1350
+initial_max_data = 104857600
+initial_max_stream_data_bidi_local = 1048576
+initial_max_stream_data_bidi_remote = 1048576
+initial_max_stream_data_uni = 1048576
+initial_max_streams_bidi = 4096
+initial_max_streams_uni = 4096
+max_connection_window = 25165824
+max_stream_window = 16777216
+disable_active_migration = true
+enable_early_data = true
+message_queue_capacity = 4096
+
+# Forward connections directly to target hosts
+[forward_protocol]
+direct = {}
+
+{% if trusttunnel_metrics_enabled %}
+# Prometheus-compatible metrics endpoint (plain HTTP, localhost only)
+[metrics]
+address = "{{ trusttunnel_metrics_address }}"
+request_timeout_secs = 3
+{% endif %}

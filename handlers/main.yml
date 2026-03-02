@@ -1,0 +1,15 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart trusttunnel
+  ansible.builtin.systemd:
+    name: "{{ trusttunnel_service_name }}"
+    state: restarted
+
+- name: Reload TrustTunnel TLS
+  # Sends SIGHUP — reloads hosts.toml (TLS certificates) without full restart
+  ansible.builtin.systemd:
+    name: "{{ trusttunnel_service_name }}"
+    state: reloaded

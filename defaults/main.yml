@@ -1,0 +1,62 @@
+---
+## TrustTunnel version (check https://github.com/TrustTunnel/TrustTunnel/releases)
+trusttunnel_version: "v1.0.7"
+
+## Installation directory
+trusttunnel_install_dir: /opt/trusttunnel
+
+## Endpoint listen address (TrustTunnel terminates TLS itself, no reverse proxy needed)
+trusttunnel_listen_address: "0.0.0.0:443"
+
+## TLS certificate type: certbot | existing
+## certbot  - role installs certbot and issues a Let's Encrypt certificate via standalone mode
+## existing - use certificate files at trusttunnel_cert_chain_path / trusttunnel_key_path
+trusttunnel_cert_type: "certbot"
+
+## Domain name pointing to this server (required when trusttunnel_cert_type: certbot)
+trusttunnel_domain: ""
+
+## Email for Let's Encrypt expiry notifications (optional but recommended)
+trusttunnel_certbot_email: ""
+
+## Certificate file paths:
+## - certbot:   auto-set to /etc/letsencrypt/live/<domain>/{fullchain,privkey}.pem
+## - existing:  must be set explicitly
+trusttunnel_cert_chain_path: ""
+trusttunnel_key_path: ""
+
+## VPN users (written to credentials.toml)
+## Adding or removing users requires a service restart (~1-2 seconds downtime).
+## Use ansible-vault to protect passwords.
+## Example:
+## trusttunnel_users:
+##   - username: "alice"
+##     password: "{{ vault_alice_password }}"
+##   - username: "bob"
+##     password: "{{ vault_bob_password }}"
+trusttunnel_users: []
+
+## Export client deep-link configs after install/update
+## Each user gets a file at {{ trusttunnel_install_dir }}/client_configs/<username>.txt
+trusttunnel_export_configs: true
+
+## Address clients will use to connect: ip | ip:port | domain | domain:port
+## Required when trusttunnel_export_configs: true
+trusttunnel_client_address: ""
+
+## Allow IPv6 connections to be routed through the endpoint
+trusttunnel_ipv6_available: true
+
+## Allow connections to the endpoint's private network (usually false)
+trusttunnel_allow_private_network: false
+
+## Prometheus-compatible metrics endpoint (plain HTTP, localhost only)
+## Access: http://{{ trusttunnel_metrics_address }}/metrics
+##         http://{{ trusttunnel_metrics_address }}/health-check
+trusttunnel_metrics_enabled: false
+trusttunnel_metrics_address: "127.0.0.1:1987"
+
+## Service settings
+trusttunnel_service_name: trusttunnel
+trusttunnel_service_enabled: true
+trusttunnel_service_state: started
